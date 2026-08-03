@@ -1,0 +1,20 @@
+{
+  "name": "typescript-budget-tracker",
+  "version": "1.0.0",
+  "description": "A command line budget tracker built with TypeScript",
+  "main": "index.js",
+  "scripts": {
+    "start": "tsx index.ts",
+    "build": "tsc"
+  },
+  "keywords": [],
+  "author": "Raphael Daveal Eferire",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}
