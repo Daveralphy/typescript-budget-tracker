@@ -1,34 +1,47 @@
 import * as readline from "readline";
 import * as fs from "fs";
 import * as path from "path";
-import { Transaction, TransactionType, Category, BudgetSummary, Result, BudgetTrackerError } from "./types";
+import {
+  Transaction,
+  TransactionType,
+  Category,
+  Result,
+  BudgetTrackerError,
+  Budget,
+} from "./types";
 
 // File path where transactions are saved
 const DATA_FILE: string = path.join(__dirname, "transactions.json");
 
-// Load all transactions from the JSON file
-function loadTransactions(): Transaction[] {
+// Load all transactions from the JSON file into a Budget instance
+function loadBudget(): Budget {
   try {
+    const budget = new Budget();
     if (!fs.existsSync(DATA_FILE)) {
-      return [];
+      return budget;
     }
     const raw: string = fs.readFileSync(DATA_FILE, "utf-8");
-    return JSON.parse(raw) as Transaction[];
+    const transactions: Transaction[] = JSON.parse(raw) as Transaction[];
+    budget.setTransactions(transactions);
+    return budget;
   } catch (error) {
     throw new BudgetTrackerError("Failed to load transactions from file.");
   }
 }
 
-// Save all transactions to the JSON file
-function saveTransactions(transactions: Transaction[]): void {
+// Save all transactions from a Budget instance to the JSON file
+function saveBudget(budget: Budget): void {
   try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(transactions, null, 2));
+    fs.writeFileSync(
+      DATA_FILE,
+      JSON.stringify(budget.getTransactions(), null, 2)
+    );
   } catch (error) {
     throw new BudgetTrackerError("Failed to save transactions to file.");
   }
 }
 
-// Add a new transaction and save it to the file
+// Add a new transaction to the budget and save it
 function addTransaction(
   type: TransactionType,
   category: Category,
@@ -43,7 +56,7 @@ function addTransaction(
       throw new BudgetTrackerError("Description cannot be empty.");
     }
 
-    const transactions: Transaction[] = loadTransactions();
+    const budget: Budget = loadBudget();
 
     const newTransaction: Transaction = {
       id: Date.now(),
@@ -54,8 +67,8 @@ function addTransaction(
       date: new Date().toLocaleDateString(),
     };
 
-    transactions.push(newTransaction);
-    saveTransactions(transactions);
+    budget.addTransaction(newTransaction);
+    saveBudget(budget);
 
     return { success: true, data: newTransaction };
   } catch (error) {
@@ -66,29 +79,12 @@ function addTransaction(
   }
 }
 
-// Calculate and return a summary of income, expenses and balance
-function getBudgetSummary(): BudgetSummary {
-  const transactions: Transaction[] = loadTransactions();
-
-  const totalIncome: number = transactions
-    .filter((t) => t.type === TransactionType.INCOME)
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const totalExpenses: number = transactions
-    .filter((t) => t.type === TransactionType.EXPENSE)
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  return {
-    totalIncome,
-    totalExpenses,
-    balance: totalIncome - totalExpenses,
-    transactionCount: transactions.length,
-  };
-}
-
 // Recursively calculate the total amount from a list of transactions
-// This function calls itself with a smaller list until the list is empty
-function calculateTotal(transactions: Transaction[], index: number = 0): number {
+// This function calls itself with an incremented index until all items are summed
+function calculateTotal(
+  transactions: Transaction[],
+  index: number = 0
+): number {
   if (index >= transactions.length) {
     return 0;
   }
@@ -96,12 +92,13 @@ function calculateTotal(transactions: Transaction[], index: number = 0): number 
 }
 
 // Display all transactions with a short index number for easy deletion
-function listTransactions(): Transaction[] {
-  const transactions: Transaction[] = loadTransactions();
+function listTransactions(): Budget {
+  const budget: Budget = loadBudget();
+  const transactions: Transaction[] = budget.getTransactions();
 
   if (transactions.length === 0) {
     console.log("\n  No transactions found.\n");
-    return transactions;
+    return budget;
   }
 
   console.log("\n─────────────────────────────────────────");
@@ -115,46 +112,39 @@ function listTransactions(): Transaction[] {
     console.log("  ─────────────────────────────────────");
   });
 
-  return transactions;
+  return budget;
 }
 
-// Display the budget summary to the console
-// Uses the recursive calculateTotal function to sum income and expenses
+// Display the budget summary using the Budget class methods
+// Uses the recursive calculateTotal function to verify totals
 function displaySummary(): void {
-  const transactions: Transaction[] = loadTransactions();
+  const budget: Budget = loadBudget();
+  const summary = budget.getSummary();
 
-  const incomeTransactions: Transaction[] = transactions.filter(
-    (t) => t.type === TransactionType.INCOME
+  // Use recursive function to independently verify the totals
+  const recursiveIncome: number = calculateTotal(
+    budget.getIncomeTransactions()
   );
-  const expenseTransactions: Transaction[] = transactions.filter(
-    (t) => t.type === TransactionType.EXPENSE
+  const recursiveExpenses: number = calculateTotal(
+    budget.getExpenseTransactions()
   );
-
-  const totalIncome: number = calculateTotal(incomeTransactions);
-  const totalExpenses: number = calculateTotal(expenseTransactions);
-  const balance: number = totalIncome - totalExpenses;
 
   console.log("\n─────────────────────────────────────────");
   console.log("  BUDGET SUMMARY");
   console.log("─────────────────────────────────────────");
-  console.log(`  Total Income:    $${totalIncome.toFixed(2)}`);
-  console.log(`  Total Expenses:  $${totalExpenses.toFixed(2)}`);
-  console.log(`  Balance:         $${balance.toFixed(2)}`);
-  console.log(`  Transactions:    ${transactions.length}`);
+  console.log(`  Total Income:    $${recursiveIncome.toFixed(2)}`);
+  console.log(`  Total Expenses:  $${recursiveExpenses.toFixed(2)}`);
+  console.log(`  Balance:         $${(recursiveIncome - recursiveExpenses).toFixed(2)}`);
+  console.log(`  Transactions:    ${summary.transactionCount}`);
   console.log("─────────────────────────────────────────\n");
 }
 
 // Delete a transaction by its list number shown in the transactions list
 function deleteByIndex(index: number): Result<string> {
   try {
-    const transactions: Transaction[] = loadTransactions();
-
-    if (index < 1 || index > transactions.length) {
-      throw new BudgetTrackerError("Invalid transaction number.");
-    }
-
-    const removed: Transaction = transactions.splice(index - 1, 1)[0];
-    saveTransactions(transactions);
+    const budget: Budget = loadBudget();
+    const removed: Transaction = budget.removeByIndex(index - 1);
+    saveBudget(budget);
     return { success: true, data: `Deleted: ${removed.description}` };
   } catch (error) {
     if (error instanceof BudgetTrackerError) {
@@ -183,7 +173,7 @@ function promptCategory(rl: readline.Interface): Promise<Category> {
 }
 
 // Recursively show the menu and handle user input until the user exits
-// Each call to showMenu handles one menu interaction then calls itself again
+// Each call handles one menu interaction then calls itself again
 async function showMenu(
   rl: readline.Interface,
   ask: (question: string) => Promise<string>
@@ -214,39 +204,36 @@ async function showMenu(
     );
 
     if (result.success && result.data) {
-      console.log(`\n  Saved: ${result.data.description} — $${result.data.amount.toFixed(2)}`);
+      console.log(
+        `\n  Saved: ${result.data.description} — $${result.data.amount.toFixed(2)}`
+      );
     } else {
       console.log(`\n  Error: ${result.error}`);
     }
 
-    // Recursively show the menu again after handling the choice
     return showMenu(rl, ask);
-
   } else if (choice === "3") {
     listTransactions();
     return showMenu(rl, ask);
-
   } else if (choice === "4") {
     displaySummary();
     return showMenu(rl, ask);
-
   } else if (choice === "5") {
-    const transactions: Transaction[] = listTransactions();
-    if (transactions.length > 0) {
-      const numStr: string = await ask("  Enter transaction number to delete (#): ");
+    const budget: Budget = listTransactions();
+    if (budget.getTransactions().length > 0) {
+      const numStr: string = await ask(
+        "  Enter transaction number to delete (#): "
+      );
       const num: number = parseInt(numStr);
       const result: Result<string> = deleteByIndex(num);
       console.log(`\n  ${result.success ? result.data : result.error}`);
     }
     return showMenu(rl, ask);
-
   } else if (choice === "6") {
     console.log("\n  Goodbye!\n");
     rl.close();
-
   } else {
     console.log("\n  Invalid option. Please try again.");
-    // Recursively show the menu again on invalid input
     return showMenu(rl, ask);
   }
 }
